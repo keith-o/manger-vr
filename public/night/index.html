@@ -54,10 +54,11 @@ a{color:#ffd79a}
 <li>The exact plan, and where each object sits.</li>
 <li>The linen pressed into the straw, the folded swaddling strips and the basin of water. Luke mentions the swaddling; the rest is what a birth would have needed.</li>
 <li>The moonlight. No date or season is recorded.</li>
+<li>The view from the door: terraced hills and olive groves like those around Bethlehem, with one shepherds' fire. It isn't a survey of the real skyline.</li>
 <li>What you hear. Luke puts shepherds and their flock out in the fields that night, so there are sheep far off, now and then a small bronze bell. The owl is a little owl, which lives in these hills all year.</li>
 <li>The brightness. Three oil lamps would look dimmer than this until your eyes adjusted.</li>
 </ul>
-<p>Stone, earth, wood and cloth surfaces come from Poly Haven's photo-scanned materials (CC0). The sheep are public-domain field recordings by odilonmarcenaro and zwier on Freesound. The owl is adapted from a field recording by Joost van Bruggen (xeno-canto XC431980, CC BY-SA). The bell, air and lamps are synthesised. The hands in VR are the WebXR Input Profiles generic hand (MIT).</p>
+<p>Stone, earth, wood and cloth surfaces come from Poly Haven's photo-scanned materials (CC0). The moon is NASA's map from the Lunar Reconnaissance Orbiter. The sheep are public-domain field recordings by odilonmarcenaro and zwier on Freesound. The owl is adapted from a field recording by Joost van Bruggen (xeno-canto XC431980, CC BY-SA). The bell, air and lamps are synthesised. The hands in VR are the WebXR Input Profiles generic hand (MIT).</p>
 <button id="cls">Close</button>
 </dialog>
 <script type="module">
@@ -70,12 +71,14 @@ const canvas=$('c'),R=new T.WebGLRenderer({canvas,antialias:true,powerPreference
 R.outputColorSpace=T.LinearSRGBColorSpace;R.toneMapping=T.NoToneMapping;R.setPixelRatio(Math.min(devicePixelRatio,small?1.75:2));R.setClearColor(0x03060c);
 R.xr.enabled=true;R.xr.setReferenceSpaceType('local-floor');R.xr.setFramebufferScaleFactor(1.15);
 const S=new T.Scene(),cam=new T.PerspectiveCamera(68,1,.03,120),rig=new T.Group();rig.add(cam);S.add(rig);
-const U={t:{value:0},fl:{value:new T.Vector4(1,1,1,1)},grain:{value:null},fade:{value:0},head:{value:new T.Vector3}};
+const U={t:{value:0},fl:{value:new T.Vector4(1,1,1,1)},grain:{value:null},wood:{value:null},hills:{value:null},moon:{value:null},fade:{value:0},head:{value:new T.Vector3}};
 
 /* ---------- loading ---------- */
 let got=0,all=1;const sizes={};
+/* change the number whenever the room files change, so a browser never mixes old and new */
+const FRESH=/github\.io$/.test(location.hostname)?'?v=2':'';
 async function grab(url){
-  const r=await fetch(url);if(!r.ok)throw Error(url+' '+r.status);
+  const r=await fetch(url+FRESH);if(!r.ok)throw Error(url+' '+r.status);
   if(!r.body)return r.arrayBuffer();
   const rd=r.body.getReader(),c=[];let n=0;
   for(;;){const{done,value}=await rd.read();if(done)break;c.push(value);n+=value.length;got+=value.length;$('bar').firstChild.style.width=Math.min(100,got/all*100)+'%'}
@@ -84,7 +87,7 @@ async function grab(url){
 async function gunzip(b){const u=new Uint8Array(b);if(u[0]!==31||u[1]!==139)return b;return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()}
 function unpack(b){const s=atob(JSON.parse(new TextDecoder().decode(b))[0]),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return gunzip(u.buffer)}
 async function tex(url,mirror){
-  const bm=await createImageBitmap(new Blob([await grab(url)],{type:'image/jpeg'}),{colorSpaceConversion:'none',premultiplyAlpha:'none'});
+  const bm=await createImageBitmap(new Blob([await grab(url)],{type:/webp$/.test(url)?'image/webp':/png$/.test(url)?'image/png':'image/jpeg'}),{colorSpaceConversion:'none',premultiplyAlpha:'none'});
   const t=new T.Texture(bm);t.flipY=false;t.colorSpace=T.NoColorSpace;t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());
   if(mirror)t.wrapS=t.wrapT=T.RepeatWrapping;t.needsUpdate=true;return t;
 }
@@ -92,12 +95,18 @@ async function tex(url,mirror){
 const VS=`uniform vec3 lo;uniform float sz;attribute vec4 position4;attribute vec4 sh;varying float vf;varying vec3 vw;uniform vec4 fl;
 #ifdef ATLAS
 attribute vec2 uvq;varying vec2 vu;varying float vg;
+#ifdef TC
+attribute vec2 tc;varying vec2 vt;
+#endif
 #else
 attribute vec4 col;varying vec3 vc;
 #endif
 void main(){vec3 p=position4.xyz*sz+lo;vw=p;vf=pow(dot(sh,fl),.55);
 #ifdef ATLAS
 vu=uvq;vg=position4.w;
+#ifdef TC
+vt=(tc-.5)*8.;
+#endif
 #else
 vc=col.rgb;
 #endif
@@ -105,6 +114,9 @@ gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`;
 const FS=`uniform float fade;varying float vf;varying vec3 vw;uniform sampler2D grain;uniform vec3 head;
 #ifdef ATLAS
 uniform sampler2D map;varying vec2 vu;varying float vg;
+#ifdef TC
+uniform sampler2D wood;varying vec2 vt;
+#endif
 #else
 varying vec3 vc;
 #endif
@@ -113,7 +125,11 @@ void main(){
 vec3 c=texture2D(map,vu).rgb;
 vec3 n=abs(cross(dFdx(vw),dFdy(vw)));vec2 g=n.x>n.y&&n.x>n.z?vw.zy:n.y>n.z?vw.xz:vw.xy;
 float k=smoothstep(1.7,.35,distance(vw,head));
-if(k*vg>.1){if(vg>.75)c*=1.+(texture2D(grain,g*3.7).r-.502)*.85*k;else c*=1.+(texture2D(grain,g*6.5).g-.502)*.8*smoothstep(1.1,.3,distance(vw,head));}
+if(vg>.75){if(k>0.)c*=1.+(texture2D(grain,g*3.7).r-.502)*.85*k;}
+#ifdef TC
+else if(vg>.4){float q=smoothstep(1.1,.3,distance(vw,head));if(q>0.)c*=1.+(texture2D(grain,vt*5.).g-.502)*.8*q;}
+else if(vg>.1){float q=smoothstep(3.4,.5,distance(vw,head));if(q>0.)c*=1.+((vg>.22?texture2D(wood,vt*2.).r:texture2D(wood,vt*vec2(5.,3.)).g)-.502)*1.15*q;}
+#endif
 #else
 vec3 c=vc;
 #endif
@@ -125,13 +141,16 @@ function build(buf,maps){
   const n=new DataView(buf).getUint32(0,true),m=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,n))),b=4+n;
   const A=(C,[o,l])=>new C(buf,b+o,l);
   m.meshes.forEach((e,i)=>{
-    const at=!!e.uv,mat=new T.ShaderMaterial({defines:at?{ATLAS:1}:{},uniforms:{...{lo:{value:new T.Vector3(...e.lo)},sz:{value:e.sz},map:{value:maps[i]||null}},fl:U.fl,grain:U.grain,fade:U.fade,head:U.head},vertexShader:VS,fragmentShader:FS,side:at?T.FrontSide:T.DoubleSide});
+    const at=!!e.uv,mat=new T.ShaderMaterial({defines:at?(e.tc?{ATLAS:1,TC:1}:{ATLAS:1}):{},uniforms:{...{lo:{value:new T.Vector3(...e.lo)},sz:{value:e.sz},map:{value:maps[i]||null}},fl:U.fl,grain:U.grain,wood:U.wood,fade:U.fade,head:U.head},vertexShader:VS,fragmentShader:FS,side:at?T.FrontSide:T.DoubleSide});
     const pos=new T.BufferAttribute(A(Uint16Array,e.pos),4,true),sh=new T.BufferAttribute(A(Uint8Array,e.sh),4,true),ix=new T.BufferAttribute(A(Uint32Array,e.idx),1),x=at?new T.BufferAttribute(A(Uint16Array,e.uv),2,true):new T.BufferAttribute(A(Uint8Array,e.col),4,true);
-    for(const q of e.parts){const g=new T.BufferGeometry();g.setAttribute('position',pos);g.setAttribute('position4',pos);g.setAttribute('sh',sh);g.setAttribute(at?'uvq':'col',x);g.setIndex(ix);g.setDrawRange(q[0],q[1]);g.boundingSphere=new T.Sphere(new T.Vector3(q[2],q[3],q[4]),q[5]);const o=new T.Mesh(g,mat);o.matrixAutoUpdate=false;S.add(o)}
+    const tc=e.tc&&new T.BufferAttribute(A(Uint16Array,e.tc),2,true);
+    for(const q of e.parts){const g=new T.BufferGeometry();g.setAttribute('position',pos);g.setAttribute('position4',pos);g.setAttribute('sh',sh);g.setAttribute(at?'uvq':'col',x);if(tc)g.setAttribute('tc',tc);g.setIndex(ix);g.setDrawRange(q[0],q[1]);g.boundingSphere=new T.Sphere(new T.Vector3(q[2],q[3],q[4]),q[5]);const o=new T.Mesh(g,mat);o.matrixAutoUpdate=false;S.add(o)}
   });
   walk={...m.walk,h:A(Uint8Array,m.walk.data)};flames=m.flames.map(f=>new T.Vector3(...f));moon=new T.Vector3(...m.moon).normalize();
-  addFlames();addWater(m.water);addSky();addDust();
+  addFlames();addSky();addDust();addWater(m.water,m.waterSees);
 }
+/* add light, whatever the alpha (three's own additive mode multiplies by it) */
+const GLOW={blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneFactor};
 /* ---------- flames ---------- */
 const FI=[1,.62,.85];
 function addFlames(){
@@ -148,39 +167,73 @@ function addFlames(){
     float blue=smoothstep(.16,.0,y)*smoothstep(.5,1.,d);c=mix(c,vec3(.16,.26,.85),blue*.8);
     gl_FragColor=vec4(c*a,a*.75)*fade;}`}));
     f.frustumCulled=false;f.renderOrder=5;S.add(f);
-    const g=new T.Mesh(q,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{c:{value:p},k:{value:FI[i]},i:{value:i},fl:U.fl,fade:U.fade,head:U.head},
+    const g=new T.Mesh(q,new T.ShaderMaterial({transparent:true,depthWrite:false,...GLOW,uniforms:{c:{value:p},k:{value:FI[i]},i:{value:i},fl:U.fl,fade:U.fade,head:U.head},
     vertexShader:`uniform vec3 c,head;varying vec2 u;void main(){u=uv*2.-1.;vec3 q=c+vec3(0.,.012,0.);vec3 f=normalize(head-q);vec3 r=normalize(cross(vec3(0.,1.,0.),f));vec3 v=cross(f,r);float z=min(.12,distance(head,q)*.4);gl_Position=projectionMatrix*viewMatrix*vec4(q+f*z+(r*u.x+v*u.y)*.34,1.);}`,
-    fragmentShader:`uniform vec4 fl;uniform float k,fade;uniform int i;varying vec2 u;void main(){float d=length(u);float f=i==0?fl.x:i==1?fl.y:fl.z;float a=max(0.,1.-d);a=pow(a,2.6)*.20+.012/(d*d*9.+.045)*a*a;gl_FragColor=vec4(vec3(1.,.60,.27)*a*k*f*fade*(1.+(fract(sin(dot(gl_FragCoord.xy,vec2(12.98,78.2)))*43758.5)-.5)*.06),0.);}`}));
+    fragmentShader:`uniform vec4 fl;uniform float k,fade;uniform int i;varying vec2 u;void main(){float d=length(u);float f=i==0?fl.x:i==1?fl.y:fl.z;float a=max(0.,1.-d);a=pow(a,2.6)*.085+.006/(d*d*9.+.05)*a*a;gl_FragColor=vec4(vec3(1.,.60,.27)*a*k*f*fade*(1.+(fract(sin(dot(gl_FragCoord.xy,vec2(12.98,78.2)))*43758.5)-.5)*.06),0.);}`}));
     g.frustumCulled=false;g.renderOrder=6;S.add(g);
   });
 }
-/* ---------- basin of water ---------- */
-function addWater([x,y,z,r]){
-  const g=new T.CircleGeometry(r,48);g.rotateX(-Math.PI/2);
-  const m=new T.Mesh(g,new T.ShaderMaterial({uniforms:{t:U.t,o:{value:new T.Vector3(x,y,z)},rr:{value:r},F:{value:flames},fl:U.fl,fade:U.fade,head:U.head},
+/* ---------- basin of water: clear, so the clay shows through; the room is reflected in it once, the flames live ---------- */
+let mirror=null;
+function addWater([x,y,z,r],see){
+  const g=new T.CircleGeometry(r*1.012,64);g.rotateX(-Math.PI/2);const rt=new T.WebGLCubeRenderTarget(256,{generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,colorSpace:T.NoColorSpace}),o=new T.Vector3(x,y+.0015,z);
+  const m=new T.Mesh(g,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor,uniforms:{t:U.t,env:{value:rt.texture},o:{value:o},rr:{value:r},F:{value:flames},see:{value:new T.Vector3(...see)},fl:U.fl,fade:U.fade},
   vertexShader:`varying vec3 w;void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
-  fragmentShader:`uniform float t,fade,rr;uniform vec3 F[3],head,o;uniform vec4 fl;varying vec3 w;void main(){vec3 v=normalize(w-head);vec2 q=w.xz*60.;vec3 n=normalize(vec3(.006*sin(q.x+t*1.1)+.004*sin(q.y*1.7-t*1.6),1.,.006*sin(q.y+t*.9)+.004*sin(q.x*1.3+t*1.3)));vec3 r=reflect(v,n);float f=.03+.97*pow(1.-max(dot(-v,n),0.),5.);
-  float e=length(w-o)/rr;vec3 k=normalize(F[0]-w);float sd=smoothstep(-.9,.9,-dot(normalize(w.xz-o.xz+1e-5),k.xz)*e);vec3 c=mix(vec3(.085,.050,.032),vec3(.27,.165,.105),sd)*(.75+.35*e*e);c=c*(1.-f)+f*mix(vec3(.16,.10,.06),vec3(.34,.23,.14),smoothstep(.1,.9,r.y));
-  for(int i=0;i<3;i++){vec3 d=normalize(F[i]-w);float s=max(dot(r,d),0.);c+=vec3(1.,.72,.38)*(pow(s,2600.)*1.6+pow(s,120.)*.05)*(.35+f*3.)*(i==0?fl.x:i==1?fl.y:fl.z);}gl_FragColor=vec4(c*fade,1.);}`}));
-  m.position.set(x,y+.0015,z);S.add(m);
+  fragmentShader:`uniform float t,fade,rr;uniform samplerCube env;uniform vec3 F[3],o,see;uniform vec4 fl;varying vec3 w;
+  void main(){vec2 p=(w.xz-o.xz)/rr;float e=length(p);vec3 v=normalize(w-cameraPosition);
+  /* a slow, faint tremble, as if someone just walked by */
+  vec2 s=vec2(cos(p.x*9.+p.y*4.+t*.9),cos(p.y*11.-p.x*3.-t*.7))*.0042+vec2(cos(p.x*23.-p.y*17.+t*1.7),cos(p.x*19.+p.y*21.+t*1.3))*.0016;s+=p/max(e,.01)*smoothstep(.93,1.,e)*.38;
+  vec3 n=normalize(vec3(-s.x,1.,-s.y)),r=reflect(v,n);r.y=max(r.y,.02);r=normalize(r);
+  float f=.02+.98*pow(1.-max(dot(-v,n),0.),5.),k=pow(f,.44);
+  vec3 q=(mix(vec3(-2.3,0.,-2.5),vec3(3.6,2.44,2.2),step(0.,r))-w)/r;vec3 hit=w+r*min(q.x,min(q.y,q.z));
+  vec3 c=textureCube(env,hit-o).rgb*k*1.45;vec3 gl=vec3(0.);
+  for(int i=0;i<3;i++){vec3 d=F[i]-w;float a=dot(d,r);vec3 x=d-r*a;float j=i==0?see.x*fl.x:i==1?see.y*fl.y:see.z*fl.z;float L=length(d),u=L*.010+.006;x.y*=.45;float z=dot(x,x);gl+=j*(vec3(1.,.86,.58)*1.5*exp(-z/(u*u))+vec3(1.,.62,.28)*.16*exp(-z/(u*u*60.)));}
+  float ca=pow(1.-abs(sin(p.x*7.+sin(p.y*5.+t*.8)*1.3+t*.35)*.5+sin(p.y*8.+sin(p.x*6.-t*.6)*1.4)*.5),7.)*smoothstep(1.,.35,e);
+  float deep=smoothstep(1.,.35,e),tr=mix(.86,.47,deep)*(1.-k);c+=gl*mix(.2,1.,smoothstep(1.,.93,e))+vec3(.42,.26,.14)*ca*.085*(1.-k)+vec3(.020,.022,.020)*deep;
+  c+=vec3(.30,.20,.12)*smoothstep(.955,.985,e)*smoothstep(1.012,.99,e)*.55;
+  gl_FragColor=vec4(c*fade,mix(1.,1.-tr,fade));}`}));
+  m.position.copy(o);m.renderOrder=3;S.add(m);
+  mirror=()=>{const c=new T.CubeCamera(.02,90,rt);c.position.copy(o);c.position.y+=.02;S.add(c);const hide=[];S.traverse(q=>{if(q.isMesh&&(q===m||q.renderOrder>=5&&q.renderOrder<40)&&q.visible){q.visible=false;hide.push(q)}});const a=U.fade.value,h=U.head.value.clone();U.fade.value=1;U.head.value.copy(o);c.update(R,S);U.fade.value=a;U.head.value.copy(h);hide.forEach(q=>q.visible=true);S.remove(c)};
 }
-/* ---------- night beyond the door ---------- */
+/* ---------- night beyond the door. everything here is infinitely far: it turns with your head but never slides ---------- */
+const FAR='vec4 far(vec3 d){vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*d,1.);p.z=p.w*.99999;return p;}';
 function addSky(){
-  const m=new T.Mesh(new T.SphereGeometry(60,48,32),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{M:{value:moon},t:U.t,fade:U.fade},
-  vertexShader:`varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
-  fragmentShader:`uniform vec3 M;uniform float t,fade;varying vec3 d;float h(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
-  void main(){vec3 v=normalize(d);float a=atan(v.z,v.x);float hill=.050+.030*sin(a*3.1+1.)+.014*sin(a*7.3)+.005*sin(a*19.);vec3 c=mix(vec3(.105,.150,.230),vec3(.030,.052,.105),smoothstep(0.,.65,v.y));float m=max(dot(v,M),0.);c+=vec3(.30,.36,.46)*pow(m,60.)*.35;
-  vec3 g=v*95.,i=floor(g);float r=h(i);vec3 o=i+.5+.6*(vec3(h(i+3.),h(i+7.),h(i+11.))-.5);float s=distance(g,o);if(r>.955){float b=pow((r-.955)/.045,5.)*.9+.12;c+=mix(vec3(.75,.85,1.),vec3(1.,.88,.72),h(i+5.))*b*smoothstep(.16,.0,s)*(.85+.15*sin(t*2.3+r*900.))*smoothstep(.06,.25,v.y);}
-  if(v.y<hill)c=vec3(.052,.070,.100)*(.85+.3*smoothstep(-.1,hill,v.y));if(v.y<-.2)c=vec3(.020,.014,.009);if(m>.99955)c=vec3(.93,.92,.86);gl_FragColor=vec4(c*fade,1.);}`}));
-  m.renderOrder=-1;m.frustumCulled=false;S.add(m);
+  const add=(g,m,o,C=T.Mesh)=>{const q=new C(g,m);q.renderOrder=o;q.frustumCulled=false;S.add(q);return q},over={transparent:true,depthWrite:false,blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor};
+  add(new T.SphereGeometry(1,48,32),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{M:{value:moon},t:U.t,fade:U.fade},
+  vertexShader:FAR+`varying vec3 d;void main(){d=position;gl_Position=far(position);}`,
+  fragmentShader:`uniform vec3 M;uniform float t,fade;varying vec3 d;
+  float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+  void main(){vec3 v=normalize(d);float up=max(v.y,0.);vec3 c=mix(vec3(.135,.182,.262),vec3(.018,.033,.076),pow(smoothstep(0.,.95,up),.62));
+  float a=acos(clamp(dot(v,M),-1.,1.))*57.296;
+  vec2 q=v.xz/(up+.16);vec2 w=vec2(q.x*.9+q.y*.5,q.y*2.6-q.x*1.1)+vec2(t*.0035,0.);float cl=n(w*1.6)*.5+n(w*3.4+7.)*.27+n(w*7.3+3.)*.15+n(w*15.+1.)*.08;cl=smoothstep(.50,.86,cl)*smoothstep(.02,.22,up);
+  c+=vec3(.34,.42,.55)*(.34*exp(-a/7.)+.16*exp(-a/24.));c=mix(c,vec3(.13,.165,.225)+vec3(.62,.66,.70)*(.75*exp(-a/6.)+.16*exp(-a/26.)),cl*.62);
+  c+=vec3(.60,.66,.74)*.55*exp(-max(a-.95,0.)*1.15);
+  if(v.y<-.2)c=vec3(.090,.112,.150);c+=(h(gl_FragCoord.xy)-.5)/255.;gl_FragColor=vec4(c*fade,1.);}`}),50);
+  /* stars: many faint, few bright, a denser band for the Milky Way, thinning into the haze and the moon's glare */
+  const N=3200,p=new Float32Array(N*3),b=new Float32Array(N*4),w=new T.Vector3(.35,.62,-.70).normalize(),x=new T.Vector3;for(let i=0;i<N;i++){for(;;){x.set(Math.random()*2-1,Math.random()*1.05-.03,Math.random()*2-1);const l=x.length();if(l>1||l<.1)continue;x.divideScalar(l);if(Math.random()<.42+.58*Math.exp(-((x.dot(w)/.17)**2)))break}
+    x.toArray(p,i*3);const k=Math.pow(Math.random(),7),g=Math.random(),A=Math.acos(Math.min(1,x.dot(moon)))*57.3,s=(.25+1.0*k)*T.MathUtils.smoothstep(x.y,.02,.30)*T.MathUtils.smoothstep(A,3,26);b.set([g<.25?.72*s:s,(g<.25?.84:g>.8?.82:.95)*s,(g>.8?.62:1)*s,1.9+3.0*Math.pow(k,.6)],i*4)}
+  const sg=new T.BufferGeometry;sg.setAttribute('position',new T.BufferAttribute(p,3));sg.setAttribute('b',new T.BufferAttribute(b,4));
+  add(sg,new T.ShaderMaterial({transparent:true,depthWrite:false,...GLOW,uniforms:{t:U.t,fade:U.fade,px:{value:R.getPixelRatio()}},
+  vertexShader:FAR+`attribute vec4 b;uniform float t,px;varying vec3 c;void main(){gl_Position=far(position);c=b.rgb*(.86+.14*sin(t*(2.+fract(b.a*91.)*3.)+position.x*400.));gl_PointSize=b.a*max(px,1.)*1.15;}`,
+  fragmentShader:`varying vec3 c;uniform float fade;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(c*smoothstep(1.,.15,d)*fade,0.);}`}),1,T.Points);
+  /* the moon: NASA's map of it, lit from below as it goes down in the west */
+  const z=moon,s1=new T.Vector3(0,1,0).cross(z).normalize().negate(),u1=new T.Vector3().crossVectors(s1,z).normalize(),k=Math.tan(.95*Math.PI/180)/.9;if(u1.y<0)u1.negate();
+  add(new T.PlaneGeometry(2,2),new T.ShaderMaterial({...over,side:T.DoubleSide,uniforms:{m:U.moon,z:{value:z},s1:{value:s1},u1:{value:u1},k:{value:k},fade:U.fade},
+  vertexShader:FAR+`uniform vec3 z,s1,u1;uniform float k;varying vec2 u;void main(){u=vec2(uv.x,1.-uv.y);gl_Position=far(z+(s1*position.x+u1*position.y)*k);}`,
+  fragmentShader:`uniform sampler2D m;uniform float fade;varying vec2 u;void main(){vec4 c=texture2D(m,u);gl_FragColor=vec4((c.rgb+vec3(.05,.06,.08))*c.a*fade,c.a);}`}),2);
+  /* the hills: ray-marched once from the doorway, 180 degrees wide */
+  const g=new T.PlaneGeometry(1,1,96,10),P=g.attributes.position,e0=-13.02*Math.PI/180,e1=7.375*Math.PI/180;for(let i=0;i<P.count;i++){const a=P.getX(i)*Math.PI,e=e0+(P.getY(i)+.5)*(e1-e0);P.setXYZ(i,-Math.cos(a)*Math.cos(e),Math.sin(e),Math.sin(a)*Math.cos(e))}
+  add(g,new T.ShaderMaterial({...over,side:T.DoubleSide,uniforms:{m:U.hills,t:U.t,fade:U.fade},
+  vertexShader:FAR+`varying vec2 u;void main(){u=vec2(uv.x,1.-uv.y);gl_Position=far(position);}`,
+  fragmentShader:`uniform sampler2D m;uniform float t,fade;varying vec2 u;void main(){vec4 c=texture2D(m,u);float warm=max(0.,c.r-c.b*1.1);c.rgb*=1.-warm*.45*(sin(t*7.)*sin(t*11.3)*.5+.5);gl_FragColor=vec4(c.rgb*c.a*fade,c.a);}`}),4);
 }
 /* ---------- dust in the lamplight ---------- */
 function addDust(){
   const N=420,p=new Float32Array(N*3),s=new Float32Array(N);for(let i=0;i<N;i++){const f=flames[i%3],k=i%4?1:3;p[i*3]=f.x+(Math.random()-.5)*2.4*k;p[i*3+1]=Math.min(2.1,Math.max(.2,f.y+(Math.random()-.4)*1.5));p[i*3+2]=f.z+(Math.random()-.35)*2.4*k;s[i]=Math.random()*99}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(p,3));g.setAttribute('s',new T.BufferAttribute(s,1));
-  const m=new T.Points(g,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{t:U.t,F:{value:flames},fade:U.fade,px:{value:1}},
+  const m=new T.Points(g,new T.ShaderMaterial({transparent:true,depthWrite:false,...GLOW,uniforms:{t:U.t,F:{value:flames},fade:U.fade,px:{value:1}},
   vertexShader:`attribute float s;uniform float t;uniform vec3 F[3];varying float b;void main(){vec3 p=position+vec3(sin(t*.11+s),sin(t*.07+s*1.7)*.6,cos(t*.09+s*2.3))*.16;b=0.;for(int i=0;i<3;i++){vec3 d=F[i]-p;b+=.05/(dot(d,d)+.10);}vec4 v=viewMatrix*vec4(p,1.);b=min(b,.40)*smoothstep(.15,.5,-v.z)*(.6+.4*sin(t*.7+s*5.));gl_Position=projectionMatrix*v;gl_PointSize=clamp(projectionMatrix[1][1]*1.6/-v.z,1.,3.5);}`,
-  fragmentShader:`varying float b;uniform float fade;void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(vec3(1.,.74,.44)*b*smoothstep(.5,.1,d)*fade,0.);}`}));m.frustumCulled=false;m.renderOrder=7;S.add(m);
+  fragmentShader:`varying float b;uniform float fade;void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(vec3(1.,.74,.44)*b*.55*smoothstep(.5,.1,d)*fade,0.);}`}));m.frustumCulled=false;m.renderOrder=7;S.add(m);
 }
 /* ---------- walking ---------- */
 function ground(x,z){const i=Math.round((x-walk.x)/walk.st),j=Math.round((z-walk.z)/walk.st);if(i<0||j<0||i>=walk.nx||j>=walk.nz)return -1;const v=walk.h[i*walk.nz+j];return v===255?-1:v/100}
@@ -276,9 +329,9 @@ function frame(ms,fr){
 window.look=(x,y,z,ya,pi,f)=>{R.setAnimationLoop(null);U.fade.value=1;cam.position.set(x,y,z);cam.rotation.set(pi,ya,0,'YXZ');if(f)cam.fov=f;cam.updateProjectionMatrix();cam.updateMatrixWorld();U.head.value.copy(cam.position);U.fl.value.set(1,1,1,1);R.render(S,cam);return R.info.render.triangles};
 (async()=>{
   try{
-    const sfx=small?'-small':'';all=small?1.41e7:2.22e7;
-    const[bin,g,...maps]=await Promise.all([grab('room.json').then(unpack),tex('grain.jpg',1),tex(`room0${sfx}.jpg`),tex(`room1${sfx}.jpg`),tex(`room2${sfx}.jpg`)]);
-    U.grain.value=g;build(bin,maps);for(const m of maps)R.initTexture(m);R.compile(S,cam);ready=true;$('veil').classList.add('gone');st.classList.add('on');window.READY=1;R.setAnimationLoop(frame);
+    const sfx=small?'-small':'';all=small?1.6e7:2.6e7;
+    const[bin,g,w,hl,mn,...maps]=await Promise.all([grab('room.json').then(unpack),tex('grain.jpg',1),tex('wood.jpg',1),tex('hills.webp'),tex('moon.png'),...[0,1,2,3].map(i=>tex(`room${i}${sfx}.jpg`))]);
+    U.grain.value=g;U.wood.value=w;U.hills.value=hl;U.moon.value=mn;build(bin,maps);for(const m of maps)R.initTexture(m);R.compile(S,cam);mirror();ready=true;$('veil').classList.add('gone');st.classList.add('on');window.READY=1;R.setAnimationLoop(frame);
   }catch(e){$('msg').textContent='The room could not load: '+e.message;console.error(e)}
 })();
 </script>

@@ -36,12 +36,14 @@ Then open http://localhost:8000
 
 - `index.html`: the whole viewer, readable and commented
 - `room.json`: geometry (compressed)
-- `room0-2.jpg`: surfaces with the light baked in; the `-small` versions are for phones
+- `room0-3.jpg`: surfaces with the light baked in; the `-small` versions are for phones
+- `grain.jpg`, `wood.jpg`: fine stone, weave and wood grain, seen up close
+- `hills.webp`, `moon.png`: the view out of the door
 - `sound.js`, `night.mp3`, `owl.mp3`: the night outside; loudness is set by `LEVEL` at the top
 - `hands.js`, `hands.json`: the silver hands seen in VR
 - `three.*.min.js`: three.js r180 (MIT)
 
-Surface materials are from Poly Haven (CC0). Sheep recordings are by
+Surface materials are from Poly Haven (CC0). The moon is NASA's LRO colour map (public domain). Sheep recordings are by
 odilonmarcenaro (121951) and zwier (200329) on Freesound (CC0).
 
 `owl.mp3` is adapted (cut, filtered, echo added) from a little owl recorded by Joost van Bruggen,
