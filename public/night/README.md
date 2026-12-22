@@ -38,6 +38,7 @@ Then open http://localhost:8000
 - `room.json`: geometry (compressed)
 - `room0-2.jpg`: surfaces with the light baked in; the `-small` versions are for phones
 - `sound.js`, `night.mp3`, `owl.mp3`: the night outside; loudness is set by `LEVEL` at the top
+- `hands.js`, `hands.json`: the silver hands seen in VR
 - `three.*.min.js`: three.js r180 (MIT)
 
 Surface materials are from Poly Haven (CC0). Sheep recordings are by
@@ -45,5 +46,7 @@ odilonmarcenaro (121951) and zwier (200329) on Freesound (CC0).
 
 `owl.mp3` is adapted (cut, filtered, echo added) from a little owl recorded by Joost van Bruggen,
 https://xeno-canto.org/431980, CC BY-SA. `owl.mp3` stays under that same licence.
+
+The hand model is the generic hand from the WebXR Input Profiles project (MIT, (c) 2019 Amazon).
 
 The geometry, light, bell, air and lamp sounds were made for this room.
