@@ -37,6 +37,9 @@ Then open http://localhost:8000
 - `index.html`: the whole viewer, readable and commented
 - `room.json`: geometry (compressed)
 - `room0-2.jpg`: surfaces with the light baked in; the `-small` versions are for phones
+- `sound.js`, `night.mp3`: the night outside; loudness is set by `LEVEL` at the top
 - `three.*.min.js`: three.js r180 (MIT)
 
-Surface materials are from Poly Haven (CC0). Geometry, light and sound were made for this room.
+Surface materials are from Poly Haven (CC0). Sheep recordings are by
+odilonmarcenaro (121951) and zwier (200329) on Freesound (CC0). The geometry, light, owl,
+bell, air and lamp sounds were made for this room.
