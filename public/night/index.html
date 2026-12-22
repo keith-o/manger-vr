@@ -208,15 +208,33 @@ document.addEventListener('visibilitychange',()=>{if(ac&&!R.xr.isPresenting)docu
 $('snd').onclick=()=>sound(false);
 /* ---------- headset ---------- */
 const ring=new T.Mesh(new T.RingGeometry(.13,.16,40).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0xe9c78f,transparent:true,opacity:.7,depthTest:false}));ring.visible=false;ring.renderOrder=9;S.add(ring);
-const hands=[0,1].map(i=>{const c=R.xr.getController(i);rig.add(c);c.addEventListener('connected',e=>c.userData.src=e.data);c.addEventListener('disconnected',()=>{c.userData.src=null;c.userData.aim=0});c.addEventListener('selectstart',()=>{c.userData.aim=1;sound(true)});c.addEventListener('selectend',()=>{if(c.userData.aim&&ring.visible){const h=headXZ();rig.position.x+=ring.position.x-h.x;rig.position.z+=ring.position.z-h.z}c.userData.aim=0;ring.visible=false});return c});
+const hands=[0,1].map(i=>{const c=R.xr.getController(i);rig.add(c);c.addEventListener('connected',e=>c.userData.src=e.data);c.addEventListener('disconnected',()=>{c.userData.src=null;c.userData.aim=0});c.addEventListener('selectstart',()=>{c.userData.aim=1;sound(true)});c.addEventListener('selectend',()=>{if(c.userData.aim&&ring.visible){shift(ring.position.x-H.p.x,ring.position.z-H.p.z);lvl=ground(ring.position.x,ring.position.z);rig.position.y=lvl}c.userData.aim=0;ring.visible=false});return c});
 const v1=new T.Vector3,v2=new T.Vector3,qq=new T.Quaternion;let snap=0;
-function headXZ(){return R.xr.getCamera().getWorldPosition(new T.Vector3)}
-function turn(a){const h=headXZ();rig.position.sub(h).applyAxisAngle(new T.Vector3(0,1,0),a).add(h);rig.rotation.y+=a}
+/* Where the head really is. l: inside the play space, read fresh each frame; p, q: in the room.
+   The rig is the play space. It only ever slides or turns; the headset moves the head within it. */
+const H={l:new T.Vector3(0,1.6,0),lq:new T.Quaternion,p:new T.Vector3,q:new T.Quaternion},UP=new T.Vector3(0,1,0);let lvl=0,place=null;
+function head(){H.p.copy(H.l).applyQuaternion(rig.quaternion).add(rig.position);H.q.copy(H.lq).premultiply(rig.quaternion)}
+function readHead(fr){const s=R.xr.getReferenceSpace(),v=s&&fr&&fr.getViewerPose(s);if(!v)return false;H.l.copy(v.transform.position);H.lq.copy(v.transform.orientation);head();return true}
+/* compass direction of the gaze. leaning on "up" as the head tips keeps it steady when looking at your feet or the ceiling */
+function facing(o){v1.set(0,0,-1).applyQuaternion(H.q);v2.set(0,1,0).applyQuaternion(H.q);const k=v1.y;return o.set(v1.x-v2.x*k,0,v1.z-v2.z*k).normalize()}
+function shift(x,z){rig.position.x+=x;rig.position.z+=z;head()}
+/* turn the play space around the head, so the head itself stays exactly where it is */
+function turn(a){const x=H.p.x,z=H.p.z;rig.rotation.y+=a;head();shift(x-H.p.x,z-H.p.z)}
+function settle(){const[x,z,y]=place,f=facing(new T.Vector3);turn(y-Math.atan2(-f.x,-f.z));shift(x-H.p.x,z-H.p.z);const g=ground(x,z);lvl=g<0?0:g;rig.position.y=lvl;place=null}
+const free=(x,z)=>{const g=ground(x,z);return g>=0&&Math.abs(g-lvl)<.3};
+function walkBy(dx,dz){
+  const{x,z}=H.p;
+  if(free(x,z)){for(const[a,b]of[[dx,dz],[dx,0],[0,dz]])if((a||b)&&free(x+a,z+b)){shift(a,b);lvl=ground(H.p.x,H.p.z);return}}
+  else{const n=near(x,z);if(n&&Math.hypot(n[0]-x-dx,n[1]-z-dz)<Math.hypot(n[0]-x,n[1]-z))shift(dx,dz)} /* leaning over something: the stick can only bring you back */
+}
 async function enter(){
   try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor','hand-tracking']});
-    U.fade.value=0;rig.position.set(px,ground(px,pz),pz);rig.rotation.set(0,yaw,0);cam.position.set(0,0,0);cam.rotation.set(0,0,0);
-    s.addEventListener('end',()=>{const h=ground(rig.position.x,rig.position.z)>=0;if(h){px=rig.position.x;pz=rig.position.z}rig.rotation.set(0,0,0);rig.position.set(0,0,0);size()});
-    await R.xr.setSession(s);R.xr.setFoveation(.5);sound(true);
+    U.fade.value=0;rig.position.set(0,0,0);rig.rotation.set(0,0,0);place=[px,pz,yaw];cam.position.set(0,0,0);cam.rotation.set(0,0,0);
+    s.addEventListener('end',()=>{const n=near(H.p.x,H.p.z),f=facing(new T.Vector3);if(n){[px,pz]=n;py=lvl}yaw=Math.atan2(-f.x,-f.z);pitch=-.1;rig.rotation.set(0,0,0);rig.position.set(0,0,0);size()});
+    await R.xr.setSession(s);
+    /* holding the Meta button recentres the play space: stay put in the room when that happens */
+    R.xr.getReferenceSpace().addEventListener('reset',()=>{const f=facing(new T.Vector3);place=[H.p.x,H.p.z,Math.atan2(-f.x,-f.z)]});
+    R.xr.setFoveation(.5);sound(true);
   }catch(e){$('hint').textContent='The headset refused to start VR here ('+e.message+'). Open this page directly in the headset browser, outside any frame.';$('hint').classList.remove('gone')}
 }
 $('vr').onclick=enter;
@@ -224,30 +242,32 @@ $('vr').onclick=enter;
 $('hint').textContent=ok?'Press Enter VR, then walk or kneel for real. Left stick walks, right stick turns, trigger jumps to a spot.':quest?'This frame does not allow VR. Open the self-hosted copy in the headset browser to step inside.':touch?'Drag to look. Use the circle to walk.':'Drag to look. Walk with W A S D or the arrow keys, scroll to step forward, C to kneel.'})();
 function xrMove(dt){
   let mx=0,my=0,tx=0;for(const c of hands){const s=c.userData.src;const g=s&&s.gamepad;if(g&&g.axes.length>=4){if(s.handedness==='left'){mx=g.axes[2];my=g.axes[3]}else tx=g.axes[2]}}
-  const hd=headXZ();
-  if(Math.hypot(mx,my)>.15){R.xr.getCamera().getWorldDirection(v1);v1.y=0;v1.normalize();const sp=1.15*dt,dx=(v1.x*-my-v1.z*mx)*sp,dz=(v1.z*-my+v1.x*mx)*sp,a=px,b=pz;px=hd.x;pz=hd.z;if(ground(px,pz)<0){const h=ground(px+dx,pz+dz);if(h>=0||true){const n=near(px,pz);if(n){rig.position.x+=(n[0]-px)*Math.min(1,dt*3);rig.position.z+=(n[1]-pz)*Math.min(1,dt*3)}}}else{const x0=px,z0=pz;step(dx,dz);rig.position.x+=px-x0;rig.position.z+=pz-z0}px=a;pz=b}
+  if(place)settle();
+  if(free(H.p.x,H.p.z))lvl=ground(H.p.x,H.p.z);
+  const m=Math.min(1,Math.hypot(mx,my));
+  if(m>.15){const f=facing(new T.Vector3),k=1.4*dt*(m-.15)/.85/Math.hypot(mx,my);walkBy((-f.x*my-f.z*mx)*k,(-f.z*my+f.x*mx)*k)}
   if(Math.abs(tx)>.6){if(!snap){turn(-Math.sign(tx)*Math.PI/6);snap=1}}else if(Math.abs(tx)<.3)snap=0;
-  const h=ground(hd.x,hd.z);if(h>=0)rig.position.y+=(h-rig.position.y)*Math.min(1,dt*9);
+  rig.position.y+=(lvl-rig.position.y)*Math.min(1,dt*9);head();
   ring.visible=false;for(const c of hands)if(c.userData.aim){c.getWorldPosition(v1);c.getWorldQuaternion(qq);v2.set(0,0,-1).applyQuaternion(qq).multiplyScalar(4.6);for(let i=0;i<90;i++){v1.addScaledVector(v2,.014);v2.y-=9.8*.014;const g=ground(v1.x,v1.z);if(g>=0&&v1.y<=g+.02&&v2.y<0){ring.position.set(v1.x,g+.03,v1.z);ring.visible=true;break}if(v1.y<-.1)break}}
 }
-function near(x,z){let b=1e9,r=null;for(let i=0;i<walk.nx;i++)for(let j=0;j<walk.nz;j++)if(walk.h[i*walk.nz+j]!==255){const a=walk.x+i*walk.st,c=walk.z+j*walk.st,d=(a-x)**2+(c-z)**2;if(d<b){b=d;r=[a,c]}}return r}
+function near(x,z){let b=1e9,r=null;for(let i=0;i<walk.nx;i++)for(let j=0;j<walk.nz;j++)if(walk.h[i*walk.nz+j]!==255&&Math.abs(walk.h[i*walk.nz+j]/100-lvl)<.3){const a=walk.x+i*walk.st,c=walk.z+j*walk.st,d=(a-x)**2+(c-z)**2;if(d<b){b=d;r=[a,c]}}return r}
 /* ---------- frame ---------- */
 function size(){if(R.xr.isPresenting)return;R.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.fov=cam.aspect<.8?80:cam.aspect<1.2?72:62;cam.updateProjectionMatrix()}
 addEventListener('resize',size);size();
 const hash=x=>{const s=Math.sin(x*127.1)*43758.5453;return s-Math.floor(s)},ns=x=>{const i=Math.floor(x),f=x-i,u=f*f*(3-2*f);return(hash(i)*(1-u)+hash(i+1)*u)*2-1};
 let last=0,ready=false;
-function frame(ms){
+function frame(ms,fr){
   const dt=Math.min(.05,(ms-last)/1000||0);last=ms;const t=U.t.value=ms/1000;if(!ready)return;
   const a=calm?.25:1,F=s=>1+a*(.075*ns(t*1.9+s)+.055*ns(t*5.7+s*3)+.03*ns(t*13+s*7)-.05*Math.max(0,ns(t*.43+s*11)-.55)*4);U.fl.value.set(F(3),F(19),F(47),1);
   U.fade.value=Math.min(1,U.fade.value+dt/(calm?.4:3.2));
-  if(R.xr.isPresenting)xrMove(dt);
+  if(R.xr.isPresenting){if(readHead(fr))xrMove(dt)}
   else{
     const f=(key.KeyW||key.ArrowUp?1:0)-(key.KeyS||key.ArrowDown?1:0)-sy,s=(key.KeyD?1:0)-(key.KeyA?1:0)+sx;yaw+=((key.ArrowLeft||key.KeyQ?1:0)-(key.ArrowRight||key.KeyE?1:0))*dt*1.5;
     if(f||s){const l=Math.max(1,Math.hypot(f,s)),v=1.25*dt/l;step((-Math.sin(yaw)*f+Math.cos(yaw)*s)*v,(-Math.cos(yaw)*f-Math.sin(yaw)*s)*v);went(dt)}
     const g=ground(px,pz);if(g>=0)py+=(g-py)*Math.min(1,dt*8);eye+=(eyeT-eye)*Math.min(1,dt*3.2);cam.position.set(px,py+eye,pz);cam.rotation.set(pitch,yaw,0,'YXZ');
   }
-  cam.updateMatrixWorld();const h=R.xr.isPresenting?headXZ():cam.position;U.head.value.copy(h);
-  if(ac&&on){const L=ac.listener,q=(R.xr.isPresenting?R.xr.getCamera():cam);q.getWorldDirection(v1);if(L.positionX){L.positionX.value=h.x;L.positionY.value=h.y;L.positionZ.value=h.z;L.forwardX.value=v1.x;L.forwardY.value=v1.y;L.forwardZ.value=v1.z}else{L.setPosition(h.x,h.y,h.z);L.setOrientation(v1.x,v1.y,v1.z,0,1,0)}}
+  cam.updateMatrixWorld();const vr=R.xr.isPresenting,h=vr?H.p:cam.position;U.head.value.copy(h);
+  if(ac&&on){const L=ac.listener,_=vr?v1.set(0,0,-1).applyQuaternion(H.q):cam.getWorldDirection(v1);if(L.positionX){L.positionX.value=h.x;L.positionY.value=h.y;L.positionZ.value=h.z;L.forwardX.value=v1.x;L.forwardY.value=v1.y;L.forwardZ.value=v1.z}else{L.setPosition(h.x,h.y,h.z);L.setOrientation(v1.x,v1.y,v1.z,0,1,0)}}
   R.render(S,cam);
 }
 /* still view from any spot: look(x, y, z, yaw, pitch) in the console */
