@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The night in Bethlehem</title>
+<meta name="claude:search" content="A walkable, realistic 3D room for VR headsets, computers and phones: the lower animal room of a first-century house near Bethlehem at night, with a stone manger, straw, linen and oil lamps, and no people or animals. Also called a nativity scene, stable, WebXR experience or virtual tour. Dark and lamplit.">
+<style>
+:root{color-scheme:dark;--ink:#f3ece1;--dim:#c5b8a6;--panel:#17110ce8;--line:#6b5a47}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#050302;color:var(--ink);font:16px/1.5 "Gill Sans","Gill Sans MT","Optima","Candara","Trebuchet MS",sans-serif;overflow:hidden}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:none;outline:none}
+button{font:inherit;color:var(--ink);background:#1d150ed0;border:1px solid var(--line);border-radius:4px;min-height:44px;padding:0 16px;cursor:pointer}
+button:hover{background:#33261a}
+button:focus-visible,a:focus-visible{outline:2px solid #ffd79a;outline-offset:2px}
+button[aria-pressed=true]{background:#e9c78f;color:#1a120a;border-color:#e9c78f}
+#veil{position:fixed;inset:0;background:#050302;display:grid;place-content:center;text-align:center;padding:24px;transition:opacity 4s ease;z-index:3}
+#veil.gone{opacity:0;pointer-events:none}
+#veil h1{font-size:clamp(32px,8vw,52px);line-height:1.05;font-weight:400;margin:0 0 10px;text-wrap:balance}
+#veil p{margin:0 auto;color:var(--dim);max-width:34ch}
+#bar{height:2px;background:#33271c;margin:26px auto 0;width:min(260px,70vw)}#bar i{display:block;height:100%;width:0;background:#e9c78f}
+#ui{position:fixed;left:0;right:0;bottom:0;padding:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;z-index:2}
+#hint{flex:0 0 100%;color:var(--ink);text-shadow:0 1px 4px #000,0 0 14px #000;transition:opacity 1.2s;margin:0}
+#hint.gone{opacity:0}
+#stick{position:fixed;right:22px;bottom:92px;width:116px;height:116px;border-radius:50%;border:1px solid #cdb99a70;background:#00000030;touch-action:none;z-index:2;display:none}
+#stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:#e9c78f90}
+@media(pointer:coarse){#stick.on{display:block}}
+dialog{border:1px solid var(--line);background:var(--panel);color:var(--ink);max-width:min(620px,calc(100vw - 24px));max-height:84vh;overflow:auto;border-radius:6px;padding:22px 24px}
+dialog::backdrop{background:#0008}
+dialog h2{font-weight:400;font-size:26px;line-height:1.15;margin:0 0 6px}dialog h3{font-size:17px;margin:20px 0 4px}dialog p,dialog li{color:#e2d7c7}dialog ul{padding-left:20px;margin:6px 0}dialog li{margin:6px 0}
+a{color:#ffd79a}
+@media (prefers-reduced-motion:reduce){#veil,#hint{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="A lamplit stone room with a manger. Drag to look around."></canvas>
+<div id="veil"><h1>The night in Bethlehem</h1><p id="msg">Lighting the lamps</p><div id="bar"><i></i></div></div>
+<div id="stick" aria-hidden="true"><i></i></div>
+<div id="ui"><p id="hint"></p><button id="vr" hidden>Enter VR</button><button id="kneel" aria-pressed="false">Kneel</button><button id="snd" aria-pressed="false">Sound</button><button id="abt">About the room</button></div>
+<dialog id="dlg" aria-labelledby="dh">
+<h2 id="dh">What this room is based on</h2>
+<p>Luke says only that the child was laid in a manger because there was no space in the <i>kataluma</i>, a word that usually means a guest room. No one knows which room it was. This is a careful guess at an ordinary one.</p>
+<h3>Resting on evidence</h3>
+<ul>
+<li>A house built against the limestone, with a rock-cut lower room where animals came in at night, and the family's floor a few steps above.</li>
+<li>A manger cut from a single block of stone. A second feeding hollow is cut into the edge of the raised floor.</li>
+<li>Small, plain, wheel-made oil lamps with a flared spout, the kind found across Judea from Herod's time.</li>
+<li>Cups and a jar of soft limestone beside the clay ones. Jewish households used stone vessels because stone was held not to pass on ritual impurity.</li>
+<li>A tether hole cut through the living rock, like those in first-century stables found in Galilee.</li>
+<li>A roof of poles, branches and packed earth.</li>
+</ul>
+<h3>Imagined</h3>
+<ul>
+<li>The exact plan, and where each object sits.</li>
+<li>The linen pressed into the straw, the folded swaddling strips and the basin of water. Luke mentions the swaddling; the rest is what a birth would have needed.</li>
+<li>The moonlight. No date or season is recorded.</li>
+<li>The brightness. Three oil lamps would look dimmer than this until your eyes adjusted.</li>
+</ul>
+<p>Stone, earth, wood and cloth surfaces come from Poly Haven's photo-scanned materials (CC0).</p>
+<button id="cls">Close</button>
+</dialog>
+<script type="module">
+import * as T from './three.module.min.js';
+const $=i=>document.getElementById(i),calm=matchMedia('(prefers-reduced-motion:reduce)').matches,touch=matchMedia('(pointer:coarse)').matches;
+const quest=/OculusBrowser|Quest|Pico/i.test(navigator.userAgent),small=touch&&!quest;
+const canvas=$('c'),R=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
+R.outputColorSpace=T.LinearSRGBColorSpace;R.toneMapping=T.NoToneMapping;R.setPixelRatio(Math.min(devicePixelRatio,small?1.75:2));R.setClearColor(0x03060c);
+R.xr.enabled=true;R.xr.setReferenceSpaceType('local-floor');R.xr.setFramebufferScaleFactor(1.15);
+const S=new T.Scene(),cam=new T.PerspectiveCamera(68,1,.03,120),rig=new T.Group();rig.add(cam);S.add(rig);
+const U={t:{value:0},fl:{value:new T.Vector4(1,1,1,1)},grain:{value:null},fade:{value:0},head:{value:new T.Vector3}};
+
+/* ---------- loading ---------- */
+let got=0,all=1;const sizes={};
+async function grab(url){
+  const r=await fetch(url);if(!r.ok)throw Error(url+' '+r.status);
+  if(!r.body)return r.arrayBuffer();
+  const rd=r.body.getReader(),c=[];let n=0;
+  for(;;){const{done,value}=await rd.read();if(done)break;c.push(value);n+=value.length;got+=value.length;$('bar').firstChild.style.width=Math.min(100,got/all*100)+'%'}
+  const o=new Uint8Array(n);let p=0;for(const x of c){o.set(x,p);p+=x.length}return o.buffer;
+}
+async function gunzip(b){const u=new Uint8Array(b);if(u[0]!==31||u[1]!==139)return b;return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()}
+function unpack(b){const s=atob(JSON.parse(new TextDecoder().decode(b))[0]),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return gunzip(u.buffer)}
+async function tex(url,mirror){
+  const bm=await createImageBitmap(new Blob([await grab(url)],{type:'image/jpeg'}),{colorSpaceConversion:'none',premultiplyAlpha:'none'});
+  const t=new T.Texture(bm);t.flipY=false;t.colorSpace=T.NoColorSpace;t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.anisotropy=Math.min(8,R.capabilities.getMaxAnisotropy());
+  if(mirror)t.wrapS=t.wrapT=T.RepeatWrapping;t.needsUpdate=true;return t;
+}
+/* ---------- surfaces: light is already in the texture; each lamp's share of it flickers on its own ---------- */
+const VS=`uniform vec3 lo;uniform float sz;attribute vec4 position4;attribute vec4 sh;varying float vf;varying vec3 vw;uniform vec4 fl;
+#ifdef ATLAS
+attribute vec2 uvq;varying vec2 vu;varying float vg;
+#else
+attribute vec4 col;varying vec3 vc;
+#endif
+void main(){vec3 p=position4.xyz*sz+lo;vw=p;vf=pow(dot(sh,fl),.55);
+#ifdef ATLAS
+vu=uvq;vg=position4.w;
+#else
+vc=col.rgb;
+#endif
+gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`;
+const FS=`uniform float fade;varying float vf;varying vec3 vw;uniform sampler2D grain;uniform vec3 head;
+#ifdef ATLAS
+uniform sampler2D map;varying vec2 vu;varying float vg;
+#else
+varying vec3 vc;
+#endif
+void main(){
+#ifdef ATLAS
+vec3 c=texture2D(map,vu).rgb;
+vec3 n=abs(cross(dFdx(vw),dFdy(vw)));vec2 g=n.x>n.y&&n.x>n.z?vw.zy:n.y>n.z?vw.xz:vw.xy;
+float k=smoothstep(1.7,.35,distance(vw,head));
+if(k*vg>.1){if(vg>.75)c*=1.+(texture2D(grain,g*3.7).r-.502)*.85*k;else c*=1.+(texture2D(grain,g*6.5).g-.502)*.8*smoothstep(1.1,.3,distance(vw,head));}
+#else
+vec3 c=vc;
+#endif
+c*=vf*fade;
+c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;
+gl_FragColor=vec4(c,1.);}`;
+let walk,flames=[],moon;
+function build(buf,maps){
+  const n=new DataView(buf).getUint32(0,true),m=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,n))),b=4+n;
+  const A=(C,[o,l])=>new C(buf,b+o,l);
+  m.meshes.forEach((e,i)=>{
+    const at=!!e.uv,mat=new T.ShaderMaterial({defines:at?{ATLAS:1}:{},uniforms:{...{lo:{value:new T.Vector3(...e.lo)},sz:{value:e.sz},map:{value:maps[i]||null}},fl:U.fl,grain:U.grain,fade:U.fade,head:U.head},vertexShader:VS,fragmentShader:FS,side:at?T.FrontSide:T.DoubleSide});
+    const pos=new T.BufferAttribute(A(Uint16Array,e.pos),4,true),sh=new T.BufferAttribute(A(Uint8Array,e.sh),4,true),ix=new T.BufferAttribute(A(Uint32Array,e.idx),1),x=at?new T.BufferAttribute(A(Uint16Array,e.uv),2,true):new T.BufferAttribute(A(Uint8Array,e.col),4,true);
+    for(const q of e.parts){const g=new T.BufferGeometry();g.setAttribute('position',pos);g.setAttribute('position4',pos);g.setAttribute('sh',sh);g.setAttribute(at?'uvq':'col',x);g.setIndex(ix);g.setDrawRange(q[0],q[1]);g.boundingSphere=new T.Sphere(new T.Vector3(q[2],q[3],q[4]),q[5]);const o=new T.Mesh(g,mat);o.matrixAutoUpdate=false;S.add(o)}
+  });
+  walk={...m.walk,h:A(Uint8Array,m.walk.data)};flames=m.flames.map(f=>new T.Vector3(...f));moon=new T.Vector3(...m.moon).normalize();
+  addFlames();addWater(m.water);addSky();addDust();
+}
+/* ---------- flames ---------- */
+const FI=[1,.62,.85];
+function addFlames(){
+  const q=new T.PlaneGeometry(1,1);
+  flames.forEach((p,i)=>{
+    const f=new T.Mesh(q,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor,uniforms:{t:U.t,c:{value:p},s:{value:i*17.3},fade:U.fade,head:U.head,fl:U.fl},
+    vertexShader:`uniform vec3 c,head;varying vec2 u;void main(){u=uv;vec3 f=head-c;f.y=0.;f=normalize(f);vec3 r=vec3(f.z,0.,-f.x);vec3 p=c+r*(uv.x-.5)*.040+vec3(0.,(uv.y-.16)*.052,0.)+f*.002;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+    fragmentShader:`uniform float t,s,fade;uniform vec4 fl;varying vec2 u;
+    float h(float x){return fract(sin(x*127.1)*43758.5);}float n(float x){float i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(h(i),h(i+1.),f)*2.-1.;}
+    void main(){float y=(u.y-.12)/(.80+.07*n(t*3.1+s));float sway=(n(t*1.7+s)*.055+n(t*5.3+s*2.)*.022)*y*y;float x=(u.x-.5-sway);
+    float w=.150*pow(max(y,0.),.42)*pow(max(1.-y,0.),.72)*1.55;float d=abs(x)/max(w,1e-3);float a=y<0.||y>1.?0.:smoothstep(1.,.62,d);
+    float core=smoothstep(.95,.1,d)*smoothstep(-.02,.22,y);vec3 c=mix(vec3(1.,.50,.13),vec3(1.,.93,.70),core*smoothstep(1.05,.55,y+d*.15));
+    float dark=smoothstep(.30,.02,y)*smoothstep(.9,.0,d);c=mix(c,vec3(.55,.30,.22),dark*.55);a*=mix(1.,.55,dark);
+    float blue=smoothstep(.16,.0,y)*smoothstep(.5,1.,d);c=mix(c,vec3(.16,.26,.85),blue*.8);
+    gl_FragColor=vec4(c*a,a*.75)*fade;}`}));
+    f.frustumCulled=false;f.renderOrder=5;S.add(f);
+    const g=new T.Mesh(q,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{c:{value:p},k:{value:FI[i]},i:{value:i},fl:U.fl,fade:U.fade,head:U.head},
+    vertexShader:`uniform vec3 c,head;varying vec2 u;void main(){u=uv*2.-1.;vec3 q=c+vec3(0.,.012,0.);vec3 f=normalize(head-q);vec3 r=normalize(cross(vec3(0.,1.,0.),f));vec3 v=cross(f,r);float z=min(.12,distance(head,q)*.4);gl_Position=projectionMatrix*viewMatrix*vec4(q+f*z+(r*u.x+v*u.y)*.34,1.);}`,
+    fragmentShader:`uniform vec4 fl;uniform float k,fade;uniform int i;varying vec2 u;void main(){float d=length(u);float f=i==0?fl.x:i==1?fl.y:fl.z;float a=max(0.,1.-d);a=pow(a,2.6)*.20+.012/(d*d*9.+.045)*a*a;gl_FragColor=vec4(vec3(1.,.60,.27)*a*k*f*fade*(1.+(fract(sin(dot(gl_FragCoord.xy,vec2(12.98,78.2)))*43758.5)-.5)*.06),0.);}`}));
+    g.frustumCulled=false;g.renderOrder=6;S.add(g);
+  });
+}
+/* ---------- basin of water ---------- */
+function addWater([x,y,z,r]){
+  const g=new T.CircleGeometry(r,48);g.rotateX(-Math.PI/2);
+  const m=new T.Mesh(g,new T.ShaderMaterial({uniforms:{t:U.t,o:{value:new T.Vector3(x,y,z)},rr:{value:r},F:{value:flames},fl:U.fl,fade:U.fade,head:U.head},
+  vertexShader:`varying vec3 w;void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
+  fragmentShader:`uniform float t,fade,rr;uniform vec3 F[3],head,o;uniform vec4 fl;varying vec3 w;void main(){vec3 v=normalize(w-head);vec2 q=w.xz*60.;vec3 n=normalize(vec3(.006*sin(q.x+t*1.1)+.004*sin(q.y*1.7-t*1.6),1.,.006*sin(q.y+t*.9)+.004*sin(q.x*1.3+t*1.3)));vec3 r=reflect(v,n);float f=.03+.97*pow(1.-max(dot(-v,n),0.),5.);
+  float e=length(w-o)/rr;vec3 k=normalize(F[0]-w);float sd=smoothstep(-.9,.9,-dot(normalize(w.xz-o.xz+1e-5),k.xz)*e);vec3 c=mix(vec3(.085,.050,.032),vec3(.27,.165,.105),sd)*(.75+.35*e*e);c=c*(1.-f)+f*mix(vec3(.16,.10,.06),vec3(.34,.23,.14),smoothstep(.1,.9,r.y));
+  for(int i=0;i<3;i++){vec3 d=normalize(F[i]-w);float s=max(dot(r,d),0.);c+=vec3(1.,.72,.38)*(pow(s,2600.)*1.6+pow(s,120.)*.05)*(.35+f*3.)*(i==0?fl.x:i==1?fl.y:fl.z);}gl_FragColor=vec4(c*fade,1.);}`}));
+  m.position.set(x,y+.0015,z);S.add(m);
+}
+/* ---------- night beyond the door ---------- */
+function addSky(){
+  const m=new T.Mesh(new T.SphereGeometry(60,48,32),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{M:{value:moon},t:U.t,fade:U.fade},
+  vertexShader:`varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
+  fragmentShader:`uniform vec3 M;uniform float t,fade;varying vec3 d;float h(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+  void main(){vec3 v=normalize(d);float a=atan(v.z,v.x);float hill=.050+.030*sin(a*3.1+1.)+.014*sin(a*7.3)+.005*sin(a*19.);vec3 c=mix(vec3(.105,.150,.230),vec3(.030,.052,.105),smoothstep(0.,.65,v.y));float m=max(dot(v,M),0.);c+=vec3(.30,.36,.46)*pow(m,60.)*.35;
+  vec3 g=v*95.,i=floor(g);float r=h(i);vec3 o=i+.5+.6*(vec3(h(i+3.),h(i+7.),h(i+11.))-.5);float s=distance(g,o);if(r>.955){float b=pow((r-.955)/.045,5.)*.9+.12;c+=mix(vec3(.75,.85,1.),vec3(1.,.88,.72),h(i+5.))*b*smoothstep(.16,.0,s)*(.85+.15*sin(t*2.3+r*900.))*smoothstep(.06,.25,v.y);}
+  if(v.y<hill)c=vec3(.052,.070,.100)*(.85+.3*smoothstep(-.1,hill,v.y));if(v.y<-.2)c=vec3(.020,.014,.009);if(m>.99955)c=vec3(.93,.92,.86);gl_FragColor=vec4(c*fade,1.);}`}));
+  m.renderOrder=-1;m.frustumCulled=false;S.add(m);
+}
+/* ---------- dust in the lamplight ---------- */
+function addDust(){
+  const N=420,p=new Float32Array(N*3),s=new Float32Array(N);for(let i=0;i<N;i++){const f=flames[i%3],k=i%4?1:3;p[i*3]=f.x+(Math.random()-.5)*2.4*k;p[i*3+1]=Math.min(2.1,Math.max(.2,f.y+(Math.random()-.4)*1.5));p[i*3+2]=f.z+(Math.random()-.35)*2.4*k;s[i]=Math.random()*99}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(p,3));g.setAttribute('s',new T.BufferAttribute(s,1));
+  const m=new T.Points(g,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{t:U.t,F:{value:flames},fade:U.fade,px:{value:1}},
+  vertexShader:`attribute float s;uniform float t;uniform vec3 F[3];varying float b;void main(){vec3 p=position+vec3(sin(t*.11+s),sin(t*.07+s*1.7)*.6,cos(t*.09+s*2.3))*.16;b=0.;for(int i=0;i<3;i++){vec3 d=F[i]-p;b+=.05/(dot(d,d)+.10);}vec4 v=viewMatrix*vec4(p,1.);b=min(b,.40)*smoothstep(.15,.5,-v.z)*(.6+.4*sin(t*.7+s*5.));gl_Position=projectionMatrix*v;gl_PointSize=clamp(projectionMatrix[1][1]*1.6/-v.z,1.,3.5);}`,
+  fragmentShader:`varying float b;uniform float fade;void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(vec3(1.,.74,.44)*b*smoothstep(.5,.1,d)*fade,0.);}`}));m.frustumCulled=false;m.renderOrder=7;S.add(m);
+}
+/* ---------- walking ---------- */
+function ground(x,z){const i=Math.round((x-walk.x)/walk.st),j=Math.round((z-walk.z)/walk.st);if(i<0||j<0||i>=walk.nx||j>=walk.nz)return -1;const v=walk.h[i*walk.nz+j];return v===255?-1:v/100}
+let px=-.05,pz=.62,py=0,yaw=.03,pitch=-.17,eye=1.55,eyeT=1.55,moved=0;
+function step(dx,dz){const h0=ground(px,pz);const ok=(x,z)=>{const h=ground(x,z);return h>=0&&(h0<0||Math.abs(h-h0)<.3)};if(ok(px+dx,pz+dz)){px+=dx;pz+=dz}else if(ok(px+dx,pz))px+=dx;else if(ok(px,pz+dz))pz+=dz}
+const key={};addEventListener('keydown',e=>{if($('dlg').open||e.metaKey||e.ctrlKey)return;key[e.code]=1;if(/^Arrow/.test(e.code))e.preventDefault();if(e.code==='KeyC')kneel()});addEventListener('keyup',e=>key[e.code]=0);addEventListener('blur',()=>{for(const k in key)key[k]=0});
+let drag=null;canvas.addEventListener('pointerdown',e=>{if(drag)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);canvas.focus({preventScroll:true});sound(true)});
+canvas.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;const k=.0042*(touch?1.15:1);yaw+=(e.clientX-drag.x)*k;pitch=Math.max(-1.45,Math.min(1.45,pitch+(e.clientY-drag.y)*k));drag.x=e.clientX;drag.y=e.clientY;went(.02)});
+for(const n of['pointerup','pointercancel'])canvas.addEventListener(n,e=>{if(drag&&e.pointerId===drag.id)drag=null});
+canvas.addEventListener('wheel',e=>{e.preventDefault();const d=-Math.sign(e.deltaY)*.09;step(-Math.sin(yaw)*d,-Math.cos(yaw)*d);went(.1)},{passive:false});
+const st=$('stick'),knob=st.firstElementChild;let sx=0,sy=0,sid=null;const sm=e=>{const b=st.getBoundingClientRect();let x=(e.clientX-b.left)/b.width*2-1,y=(e.clientY-b.top)/b.height*2-1;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}sx=x;sy=y;knob.style.transform=`translate(${x*36}px,${y*36}px)`};
+st.addEventListener('pointerdown',e=>{sid=e.pointerId;st.setPointerCapture(sid);sm(e);sound(true)});st.addEventListener('pointermove',e=>{if(e.pointerId===sid)sm(e)});for(const n of['pointerup','pointercancel'])st.addEventListener(n,()=>{sid=null;sx=sy=0;knob.style.transform=''});
+function kneel(){const k=eyeT>1.3;eyeT=k?.92:1.55;$('kneel').setAttribute('aria-pressed',k)}
+$('kneel').onclick=kneel;$('abt').onclick=()=>$('dlg').showModal();$('cls').onclick=()=>$('dlg').close();
+function went(a){moved+=a;if(moved>1.2)$('hint').classList.add('gone')}
+/* ---------- sound: wind outside, the lamps close by. all synthesised ---------- */
+let ac=null,master,on=false,parts=[];
+function sound(first){
+  if(first&&ac)return;
+  if(!ac){const C=window.AudioContext||window.webkitAudioContext;if(!C)return;try{ac=new C}catch{return}
+    master=ac.createGain();master.gain.value=0;master.connect(ac.destination);
+    const len=ac.sampleRate*9,nb=ac.createBuffer(1,len,ac.sampleRate),d=nb.getChannelData(0);let l=0;for(let i=0;i<len;i++){const w=Math.random()*2-1;l=l*.985+w*.015;d[i]=l*7*Math.min(1,i/9000,(len-i)/9000)}
+    const src=(f,q,g,pos,ty='lowpass')=>{const s=ac.createBufferSource();s.buffer=nb;s.loop=true;s.playbackRate.value=.8+Math.random()*.4;const b=ac.createBiquadFilter();b.type=ty;b.frequency.value=f;b.Q.value=q;const v=ac.createGain();v.gain.value=g;s.connect(b).connect(v);if(pos){const p=ac.createPanner();p.panningModel='HRTF';p.refDistance=.6;p.rolloffFactor=1.1;p.positionX.value=pos.x;p.positionY.value=pos.y;p.positionZ.value=pos.z;v.connect(p).connect(master)}else v.connect(master);s.start(Math.random()*0,Math.random()*8);return{b,v,g}};
+    parts.push({k:'wind',...src(420,1.2,.9,new T.Vector3(-2.7,1.1,.95),'bandpass')},{k:'wind',...src(760,2.5,.35,new T.Vector3(-2.6,1.85,-.1),'bandpass')});src(140,.4,.16);
+    const cb=ac.createBuffer(1,ac.sampleRate*11,ac.sampleRate),c=cb.getChannelData(0);for(let k=0;k<70;k++){const a=Math.random()*(c.length-900)|0,v=Math.random()**3*.5,z=60+Math.random()*300;for(let i=0;i<800;i++)c[a+i]+=(Math.random()*2-1)*Math.exp(-i/z)*v}
+    flames.forEach((f,i)=>{const s=ac.createBufferSource();s.buffer=cb;s.loop=true;const b=ac.createBiquadFilter();b.type='bandpass';b.frequency.value=2300;b.Q.value=.6;const p=ac.createPanner();p.panningModel='HRTF';p.refDistance=.22;p.rolloffFactor=1.6;p.positionX.value=f.x;p.positionY.value=f.y;p.positionZ.value=f.z;const v=ac.createGain();v.gain.value=.16;s.connect(b).connect(v).connect(p).connect(master);s.start(0,i*3.1)});
+  }
+  on=first?true:!on;ac.resume();master.gain.setTargetAtTime(on?.55:0,ac.currentTime,on?1.6:.3);$('snd').setAttribute('aria-pressed',on);
+}
+$('snd').onclick=()=>sound(false);
+/* ---------- headset ---------- */
+const ring=new T.Mesh(new T.RingGeometry(.13,.16,40).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0xe9c78f,transparent:true,opacity:.7,depthTest:false}));ring.visible=false;ring.renderOrder=9;S.add(ring);
+const hands=[0,1].map(i=>{const c=R.xr.getController(i);rig.add(c);c.addEventListener('connected',e=>c.userData.src=e.data);c.addEventListener('disconnected',()=>{c.userData.src=null;c.userData.aim=0});c.addEventListener('selectstart',()=>{c.userData.aim=1;sound(true)});c.addEventListener('selectend',()=>{if(c.userData.aim&&ring.visible){const h=headXZ();rig.position.x+=ring.position.x-h.x;rig.position.z+=ring.position.z-h.z}c.userData.aim=0;ring.visible=false});return c});
+const v1=new T.Vector3,v2=new T.Vector3,qq=new T.Quaternion;let snap=0;
+function headXZ(){return R.xr.getCamera().getWorldPosition(new T.Vector3)}
+function turn(a){const h=headXZ();rig.position.sub(h).applyAxisAngle(new T.Vector3(0,1,0),a).add(h);rig.rotation.y+=a}
+async function enter(){
+  try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor','hand-tracking']});
+    U.fade.value=0;rig.position.set(px,ground(px,pz),pz);rig.rotation.set(0,yaw,0);cam.position.set(0,0,0);cam.rotation.set(0,0,0);
+    s.addEventListener('end',()=>{const h=ground(rig.position.x,rig.position.z)>=0;if(h){px=rig.position.x;pz=rig.position.z}rig.rotation.set(0,0,0);rig.position.set(0,0,0);size()});
+    await R.xr.setSession(s);R.xr.setFoveation(.5);sound(true);
+  }catch(e){$('hint').textContent='The headset refused to start VR here ('+e.message+'). Open this page directly in the headset browser, outside any frame.';$('hint').classList.remove('gone')}
+}
+$('vr').onclick=enter;
+(async()=>{let ok=false;try{ok=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-vr')}catch{}$('vr').hidden=!ok;
+$('hint').textContent=ok?'Press Enter VR, then walk or kneel for real. Left stick walks, right stick turns, trigger jumps to a spot.':quest?'This frame does not allow VR. Open the self-hosted copy in the headset browser to step inside.':touch?'Drag to look. Use the circle to walk.':'Drag to look. Walk with W A S D or the arrow keys, scroll to step forward, C to kneel.'})();
+function xrMove(dt){
+  let mx=0,my=0,tx=0;for(const c of hands){const s=c.userData.src;const g=s&&s.gamepad;if(g&&g.axes.length>=4){if(s.handedness==='left'){mx=g.axes[2];my=g.axes[3]}else tx=g.axes[2]}}
+  const hd=headXZ();
+  if(Math.hypot(mx,my)>.15){R.xr.getCamera().getWorldDirection(v1);v1.y=0;v1.normalize();const sp=1.15*dt,dx=(v1.x*-my-v1.z*mx)*sp,dz=(v1.z*-my+v1.x*mx)*sp,a=px,b=pz;px=hd.x;pz=hd.z;if(ground(px,pz)<0){const h=ground(px+dx,pz+dz);if(h>=0||true){const n=near(px,pz);if(n){rig.position.x+=(n[0]-px)*Math.min(1,dt*3);rig.position.z+=(n[1]-pz)*Math.min(1,dt*3)}}}else{const x0=px,z0=pz;step(dx,dz);rig.position.x+=px-x0;rig.position.z+=pz-z0}px=a;pz=b}
+  if(Math.abs(tx)>.6){if(!snap){turn(-Math.sign(tx)*Math.PI/6);snap=1}}else if(Math.abs(tx)<.3)snap=0;
+  const h=ground(hd.x,hd.z);if(h>=0)rig.position.y+=(h-rig.position.y)*Math.min(1,dt*9);
+  ring.visible=false;for(const c of hands)if(c.userData.aim){c.getWorldPosition(v1);c.getWorldQuaternion(qq);v2.set(0,0,-1).applyQuaternion(qq).multiplyScalar(4.6);for(let i=0;i<90;i++){v1.addScaledVector(v2,.014);v2.y-=9.8*.014;const g=ground(v1.x,v1.z);if(g>=0&&v1.y<=g+.02&&v2.y<0){ring.position.set(v1.x,g+.03,v1.z);ring.visible=true;break}if(v1.y<-.1)break}}
+}
+function near(x,z){let b=1e9,r=null;for(let i=0;i<walk.nx;i++)for(let j=0;j<walk.nz;j++)if(walk.h[i*walk.nz+j]!==255){const a=walk.x+i*walk.st,c=walk.z+j*walk.st,d=(a-x)**2+(c-z)**2;if(d<b){b=d;r=[a,c]}}return r}
+/* ---------- frame ---------- */
+function size(){if(R.xr.isPresenting)return;R.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.fov=cam.aspect<.8?80:cam.aspect<1.2?72:62;cam.updateProjectionMatrix()}
+addEventListener('resize',size);size();
+const hash=x=>{const s=Math.sin(x*127.1)*43758.5453;return s-Math.floor(s)},ns=x=>{const i=Math.floor(x),f=x-i,u=f*f*(3-2*f);return(hash(i)*(1-u)+hash(i+1)*u)*2-1};
+let last=0,ready=false;
+function frame(ms){
+  const dt=Math.min(.05,(ms-last)/1000||0);last=ms;const t=U.t.value=ms/1000;if(!ready)return;
+  const a=calm?.25:1,F=s=>1+a*(.075*ns(t*1.9+s)+.055*ns(t*5.7+s*3)+.03*ns(t*13+s*7)-.05*Math.max(0,ns(t*.43+s*11)-.55)*4);U.fl.value.set(F(3),F(19),F(47),1);
+  U.fade.value=Math.min(1,U.fade.value+dt/(calm?.4:3.2));
+  if(on&&parts.length)for(const p of parts)p.v.gain.value=p.g*(.45+.55*Math.max(0,ns(t*.13+p.b.frequency.value)*.6+ns(t*.37)*.4+.35));
+  if(R.xr.isPresenting)xrMove(dt);
+  else{
+    const f=(key.KeyW||key.ArrowUp?1:0)-(key.KeyS||key.ArrowDown?1:0)-sy,s=(key.KeyD?1:0)-(key.KeyA?1:0)+sx;yaw+=((key.ArrowLeft||key.KeyQ?1:0)-(key.ArrowRight||key.KeyE?1:0))*dt*1.5;
+    if(f||s){const l=Math.max(1,Math.hypot(f,s)),v=1.25*dt/l;step((-Math.sin(yaw)*f+Math.cos(yaw)*s)*v,(-Math.cos(yaw)*f-Math.sin(yaw)*s)*v);went(dt)}
+    const g=ground(px,pz);if(g>=0)py+=(g-py)*Math.min(1,dt*8);eye+=(eyeT-eye)*Math.min(1,dt*3.2);cam.position.set(px,py+eye,pz);cam.rotation.set(pitch,yaw,0,'YXZ');
+  }
+  cam.updateMatrixWorld();const h=R.xr.isPresenting?headXZ():cam.position;U.head.value.copy(h);
+  if(ac&&on){const L=ac.listener,q=(R.xr.isPresenting?R.xr.getCamera():cam);q.getWorldDirection(v1);if(L.positionX){L.positionX.value=h.x;L.positionY.value=h.y;L.positionZ.value=h.z;L.forwardX.value=v1.x;L.forwardY.value=v1.y;L.forwardZ.value=v1.z}else{L.setPosition(h.x,h.y,h.z);L.setOrientation(v1.x,v1.y,v1.z,0,1,0)}}
+  R.render(S,cam);
+}
+/* still view from any spot: look(x, y, z, yaw, pitch) in the console */
+window.look=(x,y,z,ya,pi,f)=>{R.setAnimationLoop(null);U.fade.value=1;cam.position.set(x,y,z);cam.rotation.set(pi,ya,0,'YXZ');if(f)cam.fov=f;cam.updateProjectionMatrix();cam.updateMatrixWorld();U.head.value.copy(cam.position);U.fl.value.set(1,1,1,1);R.render(S,cam);return R.info.render.triangles};
+(async()=>{
+  try{
+    const sfx=small?'-small':'';all=small?1.41e7:2.22e7;
+    const[bin,g,...maps]=await Promise.all([grab('room.json').then(unpack),tex('grain.jpg',1),tex(`room0${sfx}.jpg`),tex(`room1${sfx}.jpg`),tex(`room2${sfx}.jpg`)]);
+    U.grain.value=g;build(bin,maps);for(const m of maps)R.initTexture(m);R.compile(S,cam);ready=true;$('veil').classList.add('gone');st.classList.add('on');window.READY=1;R.setAnimationLoop(frame);
+  }catch(e){$('msg').textContent='The room could not load: '+e.message;console.error(e)}
+})();
+</script>
+</body>
+</html>
